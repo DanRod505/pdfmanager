@@ -4,6 +4,7 @@
   import Toasts from './lib/components/Toasts.svelte';
   import Icon from './lib/components/Icon.svelte';
   import { toolById } from './lib/tools';
+  import { pwa, install } from './lib/pwa.svelte';
 
   let route = $state(location.hash.replace(/^#\/?/, ''));
   let theme = $state(document.documentElement.dataset.theme || 'light');
@@ -43,6 +44,9 @@
     <span class="name">PDF<b>Manager</b></span>
   </a>
   <div class="badges">
+    {#if pwa.canInstall}
+      <button class="btn small primary" onclick={install} title="Instalar como aplicativo no computador"><Icon name="download" size={16} /> Instalar app</button>
+    {/if}
     <span class="badge"><Icon name="shield" size={15} /> 100% local</span>
     <span class="badge hide-sm"><Icon name="zap" size={15} /> Offline e ilimitado</span>
     <button class="icon-btn" onclick={toggleTheme} title="Alternar tema" aria-label="Alternar tema claro/escuro">

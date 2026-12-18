@@ -1,0 +1,22 @@
+{
+  "name": "PDF Manager",
+  "short_name": "PDF Manager",
+  "description": "Ferramentas de PDF 100% locais, offline, privadas e em lote.",
+  "lang": "pt-BR",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#e8ecf2",
+  "theme_color": "#e8ecf2",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Corrigir assinatura digital", "url": "./#/assinatura", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Proteger com senha", "url": "./#/proteger", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Fluxo em lote", "url": "./#/fluxo", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] }
+  ]
+}

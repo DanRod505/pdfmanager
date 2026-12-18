@@ -31,7 +31,13 @@ PDFs com restrições do proprietário, comuns em documentos assinados, também 
 
 ## Como usar
 
-### Opção 1: executável (recomendado para o dia a dia)
+### Opção 1: instalar como aplicativo (sem aviso do Windows)
+
+Abra o endereço da aplicação no Edge ou no Chrome e clique em **Instalar app** (botão no topo da página, ou no ícone de instalação da barra de endereços). Ela aparece no menu Iniciar com ícone próprio, abre em janela própria e funciona **sem internet** depois da primeira abertura. Não há `.exe`, então o Windows não mostra aviso.
+
+O endereço pode ser o GitHub Pages (workflow "Publicar no GitHub Pages") ou um servidor da intranet com HTTPS. Os arquivos continuam sendo processados só no computador de quem usa.
+
+### Opção 2: executável
 
 Baixe o executável na aba **Actions** (artefatos do último build) ou em **Releases** e dê dois cliques:
 
@@ -45,7 +51,7 @@ Parâmetros opcionais: `--port 47321`, `--no-browser`, `--keep`.
 
 > No Windows, por ser um executável sem assinatura de código, o SmartScreen pode pedir confirmação ("Mais informações → Executar assim mesmo").
 
-### Opção 2: navegador (qualquer servidor estático)
+### Opção 3: navegador (qualquer servidor estático)
 
 O conteúdo de `dist/` (ou `pdfmanager-web.zip`) pode ser publicado em qualquer servidor estático da intranet, no GitHub Pages ou no IIS. Todo o processamento continua acontecendo no navegador de quem acessa.
 

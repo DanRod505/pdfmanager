@@ -1,6 +1,7 @@
 import './app.css';
 import { mount } from 'svelte';
 import App from './App.svelte';
+import { initPwa } from './lib/pwa.svelte';
 
 const app = mount(App, { target: document.getElementById('app')! });
 
@@ -12,5 +13,7 @@ if (sessionStorage.getItem('pdfm-desktop')) {
   ping();
   setInterval(ping, 20_000);
 }
+
+initPwa();
 
 export default app;
