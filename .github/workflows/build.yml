@@ -1,0 +1,61 @@
+name: Build
+
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+          cache: false
+
+      - run: npm ci
+      - run: npm run check
+      - run: npm run build
+      - run: node scripts/build-desktop.mjs
+
+      - name: Pacote web (para rodar em qualquer servidor estático)
+        run: cd dist && zip -qr ../pdfmanager-web.zip .
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PDFManager-windows
+          path: desktop/bin/PDFManager.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PDFManager-linux
+          path: desktop/bin/pdfmanager-linux
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PDFManager-macos
+          path: desktop/bin/pdfmanager-mac-*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PDFManager-web
+          path: pdfmanager-web.zip
+
+      - name: Publicar release (somente em tags v*)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --generate-notes \
+            desktop/bin/PDFManager.exe desktop/bin/pdfmanager-linux \
+            desktop/bin/pdfmanager-mac-arm64 desktop/bin/pdfmanager-mac-intel pdfmanager-web.zip

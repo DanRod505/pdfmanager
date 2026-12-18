@@ -1,0 +1,7 @@
+node_modules
+dist
+public/vendor
+desktop/web
+desktop/bin
+*.log
+.DS_Store
