@@ -161,13 +161,21 @@ export class Session {
     this.outputs.push({ id: crypto.randomUUID(), name: final, blob, note, sourceSize });
   }
 
-  /** Executa a ferramenta sobre os arquivos. `steps` é usado pelo Fluxo em lote. */
-  async process(opts: Record<string, any>, steps?: WorkflowStep[]) {
+  /**
+   * Executa a ferramenta sobre os arquivos. `steps` é usado pelo Fluxo em lote;
+   * `pagesByItem` traz as páginas marcadas em cada arquivo (seleção visual).
+   */
+  async process(opts: Record<string, any>, steps?: WorkflowStep[], pagesByItem?: Record<string, string>) {
     const tool = this.tool;
-    const ready = this.items.filter((i) => i.status !== 'loading' && !(i.status === 'error' && !i.pages && i.kind === 'pdf'));
+    const ready = this.items.filter(
+      (i) =>
+        i.status !== 'loading' &&
+        !(i.status === 'error' && !i.pages && i.kind === 'pdf') &&
+        (!pagesByItem || pagesByItem[i.id]),
+    );
     if (!ready.length) return toast('Adicione arquivos primeiro.', 'error');
     if (tool.minFiles && ready.length < tool.minFiles) return toast(`Adicione pelo menos ${tool.minFiles} arquivos.`, 'error');
-    const err = tool.validate?.(opts, ready);
+    const err = pagesByItem ? null : tool.validate?.(opts, ready);
     if (err) return toast(err, 'error');
     if (steps) {
       if (!steps.length) return toast('Adicione pelo menos uma etapa ao fluxo.', 'error');
@@ -238,7 +246,7 @@ export class Session {
               if (steps) results = await runWorkflow(item, steps, suffix, ctx);
               else if (tool.each) results = await tool.each(item, opts, ctx);
               else {
-                const r = await tool.transform!(await readBytes(item), opts, ctx);
+                const r = await tool.transform!(await readBytes(item), pagesByItem ? { ...opts, ranges: pagesByItem[item.id] } : opts, ctx);
                 results = [{ name: `${baseName(item.name)}${suffix}.pdf`, blob: new Blob([r.bytes as BlobPart], { type: 'application/pdf' }), note: r.note }];
               }
               results.forEach((r) => this.pushOutput(r.name, r.blob, r.note, item.size));

@@ -8,8 +8,8 @@ Ferramentas de PDF **100% locais, offline, privadas, ilimitadas e em lote** — 
 |---|---|
 | **Assinatura digital** | **Corrigir assinatura digital** — fixa a aparência da assinatura na página para que ela apareça em qualquer leitor |
 | Segurança | Proteger com senha (AES-256 + permissões) · Remover senha/restrições |
-| Otimizar | OCR (texto pesquisável, português/inglês) · Comprimir · Reparar |
-| Organizar | Juntar · Dividir · Organizar páginas (visual, arrastar e soltar) · Remover páginas · Extrair páginas · Girar |
+| Otimizar | OCR (texto pesquisável, português/inglês) · Comprimir (3 níveis + personalizado) · Reparar |
+| Organizar | Juntar · Dividir · Organizar páginas (visual, arrastar e soltar) · Remover e extrair páginas (visual, com seleção múltipla) · Girar |
 | Converter | Imagem → PDF · PDF → JPG/PNG |
 | Editar | Marca d'água · Números de página · Metadados |
 | **Fluxo em lote** | Encadeia etapas e aplica em todos os arquivos com um clique (ex.: *corrigir assinatura → comprimir → proteger com senha*) |

@@ -3,6 +3,7 @@ import { run } from './engine/pool';
 import { loadPdf, renderPage, canvasToBlob, pageHasText } from './engine/render';
 import { recognize, ocrWorkers } from './engine/ocr';
 import type { OcrPage } from './engine/ops';
+import { parseRanges } from './engine/ranges';
 import { zipSync } from 'fflate';
 
 // ------------------------------------------------------------------ utilidades
@@ -144,15 +145,7 @@ async function pdfToImages(item: InputItem, o: Record<string, any>, ctx: RunCtx)
 }
 
 function parsePages(expr: string, total: number): number[] {
-  const set = new Set<number>();
-  for (const part of (expr || '').replace(/\s/g, '').split(/[,;]/)) {
-    if (!part) continue;
-    const [a, b] = part.split('-');
-    const s = a ? (/^\d+$/.test(a) ? +a : total) : 1;
-    const e = part.includes('-') ? (b ? (/^\d+$/.test(b) ? +b : total) : total) : s;
-    for (let i = Math.max(1, Math.min(s, e)); i <= Math.min(total, Math.max(s, e)); i++) set.add(i);
-  }
-  return [...set].sort((x, y) => x - y);
+  return [...new Set(parseRanges(expr, total).flat())].map((i) => i + 1).sort((x, y) => x - y);
 }
 
 // ------------------------------------------------------------------ definições
@@ -167,7 +160,6 @@ export const tools: ToolDef[] = [
     icon: 'signature',
     accent: '#5b6cff',
     accept: 'pdf',
-    featured: true,
     mode: 'each',
     suffix: '_assinatura-fixa',
     chainable: true,
@@ -220,7 +212,6 @@ export const tools: ToolDef[] = [
     icon: 'lock',
     accent: '#16a34a',
     accept: 'pdf',
-    featured: true,
     mode: 'each',
     suffix: '_protegido',
     chainable: true,
@@ -274,7 +265,6 @@ export const tools: ToolDef[] = [
     icon: 'ocr',
     accent: '#f59e0b',
     accept: 'pdf',
-    featured: true,
     mode: 'each',
     suffix: '_ocr',
     chainable: true,
@@ -311,7 +301,6 @@ export const tools: ToolDef[] = [
     icon: 'compress',
     accent: '#ef4444',
     accept: 'pdf',
-    featured: true,
     mode: 'each',
     suffix: '_comprimido',
     chainable: true,
@@ -320,18 +309,21 @@ export const tools: ToolDef[] = [
       {
         key: 'level', label: 'Nível de compressão', type: 'segmented', default: 'medium',
         options: [
-          { value: 'low', label: 'Leve', hint: 'Sem perda: só otimiza a estrutura do arquivo.' },
-          { value: 'medium', label: 'Recomendada', hint: 'Boa qualidade e redução significativa.' },
-          { value: 'high', label: 'Extrema', hint: 'Menor tamanho possível; imagens com menos qualidade.' },
+          { value: 'low', label: 'Leve', hint: 'Sem perda de qualidade: só otimiza a estrutura do arquivo.' },
+          { value: 'medium', label: 'Recomendada', hint: 'Imagens a 150 dpi: ótima leitura na tela e boa impressão, com grande redução.' },
+          { value: 'high', label: 'Extrema', hint: 'Imagens a 96 dpi e qualidade menor: o menor tamanho possível, ideal para enviar por e-mail.' },
+          { value: 'custom', label: 'Personalizada', hint: 'Escolha a resolução e a qualidade das imagens.' },
         ],
       },
+      { key: 'dpi', label: 'Resolução das imagens', type: 'range', default: 120, min: 50, max: 300, step: 10, unit: ' dpi', when: (o) => o.level === 'custom' },
+      { key: 'quality', label: 'Qualidade das imagens', type: 'range', default: 0.6, min: 0.2, max: 0.95, step: 0.05, when: (o) => o.level === 'custom' },
       { key: 'grayscale', label: 'Converter imagens para tons de cinza', type: 'checkbox', default: false },
       { key: 'stripMeta', label: 'Remover metadados XMP', type: 'checkbox', default: false },
     ],
     async transform(bytes, o, ctx) {
       const before = bytes.length;
       const out: Uint8Array = await run('compress', [bytes, o, ctx.password], ctx.progress);
-      const pct = Math.round((1 - out.length / before) * 100);
+      const pct = Math.min(99, Math.round((1 - out.length / before) * 100));
       return { bytes: out, note: pct > 0 ? `${pct}% menor` : 'Já estava otimizado' };
     },
   },
@@ -345,7 +337,6 @@ export const tools: ToolDef[] = [
     accent: '#e11d48',
     accept: 'pdf',
     minFiles: 2,
-    featured: true,
     mode: 'all',
     suffix: '',
     actionLabel: 'Juntar PDFs',
@@ -413,13 +404,14 @@ export const tools: ToolDef[] = [
     id: 'remover',
     title: 'Remover páginas',
     short: 'Exclui páginas selecionadas',
-    description: 'Exclua as mesmas páginas de vários PDFs de uma só vez (ex.: a última página em branco).',
+    description: 'Veja as páginas, clique nas que quer excluir e pronto. Funciona com vários PDFs de uma vez.',
     category: 'organizar',
     icon: 'remove',
     accent: '#f43f5e',
     accept: 'pdf',
     mode: 'each',
     suffix: '_editado',
+    custom: 'pages',
     chainable: true,
     actionLabel: 'Remover páginas',
     options: [{ key: 'ranges', label: 'Páginas a remover', type: 'text', default: '', required: true, placeholder: 'ex.: 1, 3-5, fim', hint: 'Use “fim” para a última página, “par” ou “impar”.' }],
@@ -432,13 +424,14 @@ export const tools: ToolDef[] = [
     id: 'extrair',
     title: 'Extrair páginas',
     short: 'Cria um PDF só com as páginas escolhidas',
-    description: 'Gere um novo PDF contendo apenas as páginas selecionadas de cada arquivo.',
+    description: 'Veja as páginas e clique nas que quer manter. Cada PDF gera um novo arquivo só com elas.',
     category: 'organizar',
     icon: 'extract',
     accent: '#06b6d4',
     accept: 'pdf',
     mode: 'each',
     suffix: '_extraido',
+    custom: 'pages',
     chainable: true,
     actionLabel: 'Extrair páginas',
     options: [{ key: 'ranges', label: 'Páginas a manter', type: 'text', default: '', required: true, placeholder: 'ex.: 1-3, 7, 10-fim' }],
@@ -655,7 +648,6 @@ export const tools: ToolDef[] = [
     icon: 'workflow',
     accent: '#6366f1',
     accept: 'pdf',
-    featured: true,
     mode: 'each',
     suffix: '_processado',
     custom: 'workflow',

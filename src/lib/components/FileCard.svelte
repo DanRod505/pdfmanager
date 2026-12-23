@@ -44,7 +44,7 @@
 <article class="card raised-sm" class:done={item.status === 'done'} class:error={item.status === 'error'} bind:this={el}>
   <div class="thumb inset-sm">
     {#if thumb}
-      <img src={thumb} alt="" loading="lazy" />
+      <img src={thumb} alt="" loading="lazy" draggable="false" />
     {:else if item.needsPassword && !item.password}
       <Icon name="lock" size={26} />
     {:else}

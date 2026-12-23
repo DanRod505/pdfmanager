@@ -6,10 +6,12 @@
 package main
 
 import (
+	"crypto/sha256"
 	"embed"
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"io/fs"
 	"log"
 	"mime"
@@ -53,6 +55,12 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	// o index.html cita os arquivos pelo hash, então muda a cada versão
+	index, err := fs.ReadFile(sub, "index.html")
+	if err != nil {
+		log.Fatal(err)
+	}
+	build := fmt.Sprintf("%x", sha256.Sum256(index))
 	files := http.FileServer(http.FS(sub))
 
 	mux := http.NewServeMux()
@@ -61,7 +69,7 @@ func main() {
 		w.WriteHeader(http.StatusNoContent)
 	})
 	mux.HandleFunc("/__pdfmanager", func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte("ok"))
+		_, _ = w.Write([]byte(build))
 	})
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
@@ -76,7 +84,7 @@ func main() {
 		files.ServeHTTP(w, r)
 	})
 
-	ln, url, already := listen(*port)
+	ln, url, already := listen(*port, build)
 	if already {
 		// já existe uma instância aberta: só abre o navegador nela
 		fmt.Println("PDF Manager já está em execução:", url)
@@ -110,7 +118,9 @@ func main() {
 
 // listen tenta a porta preferida (para manter as preferências salvas no
 // navegador entre execuções) e, se estiver ocupada, usa uma porta livre.
-func listen(port int) (net.Listener, string, bool) {
+// Só reaproveita outra instância se ela for da mesma versão: depois de uma
+// atualização, a antiga pode continuar viva por alguns minutos.
+func listen(port int, build string) (net.Listener, string, bool) {
 	addr := fmt.Sprintf("127.0.0.1:%d", port)
 	ln, err := net.Listen("tcp", addr)
 	if err == nil {
@@ -119,8 +129,9 @@ func listen(port int) (net.Listener, string, bool) {
 	// porta ocupada: é outra instância do PDF Manager?
 	client := http.Client{Timeout: 800 * time.Millisecond}
 	if resp, e := client.Get(fmt.Sprintf("http://%s/__pdfmanager", addr)); e == nil {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 256))
 		resp.Body.Close()
-		if resp.StatusCode == 200 {
+		if resp.StatusCode == 200 && string(body) == build {
 			return nil, fmt.Sprintf("http://%s/?desktop=1", addr), true
 		}
 	}

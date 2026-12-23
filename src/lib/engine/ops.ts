@@ -11,7 +11,7 @@ import {
   PageSizes,
 } from 'pdf-lib';
 import { flattenAnnotations, countSignatures, type FlattenOptions } from './flatten';
-import { recompressImages } from './compress';
+import { recompressImages, stripExtras } from './compress';
 import * as Q from './qpdf';
 import { parseRanges, pageSelection, appendToPage, pageGeometry, hexColor, makeSanitizer } from './util';
 
@@ -40,6 +40,16 @@ export async function open(bytes: Uint8Array, password?: string): Promise<PDFDoc
     doc = await PDFDocument.load(dec, LOAD);
   }
   return doc;
+}
+
+/** Busca rápida por "/Encrypt": se não aparece, o arquivo certamente não é criptografado. */
+function mayBeEncrypted(b: Uint8Array) {
+  const pat = [47, 69, 110, 99, 114, 121, 112, 116];
+  outer: for (let i = b.indexOf(47); i >= 0 && i < b.length - 8; i = b.indexOf(47, i + 1)) {
+    for (let k = 1; k < 8; k++) if (b[i + k] !== pat[k]) continue outer;
+    return true;
+  }
+  return false;
 }
 
 // ---------------------------------------------------------------- inspeção
@@ -86,6 +96,7 @@ export async function checkPassword(bytes: Uint8Array, password: string) {
 
 /** Devolve os bytes já descriptografados (para o pdf.js / pipeline). */
 export async function decryptIfNeeded(bytes: Uint8Array, password?: string) {
+  if (!mayBeEncrypted(bytes)) return bytes;
   const doc = await PDFDocument.load(bytes, { ...LOAD, ignoreEncryption: true }).catch(() => null);
   if (doc && !doc.isEncrypted) return bytes;
   if (!doc) bytes = await Q.repair(bytes);
@@ -303,24 +314,32 @@ export async function repair(bytes: Uint8Array) {
 }
 
 // ---------------------------------------------------------------- compressão
+export const COMPRESS_LEVELS = {
+  medium: { dpi: 150, quality: 0.7 },
+  high: { dpi: 96, quality: 0.5 },
+} as const;
+
 export async function compress(
   bytes: Uint8Array,
-  o: { level: 'low' | 'medium' | 'high'; grayscale?: boolean; stripMeta?: boolean },
+  o: { level: 'low' | 'medium' | 'high' | 'custom'; dpi?: number; quality?: number; grayscale?: boolean; stripMeta?: boolean },
   p: Progress,
   password?: string,
 ) {
   const plain = await decryptIfNeeded(bytes, password);
   let work = plain;
   if (o.level !== 'low' || o.grayscale || o.stripMeta) {
+    p(0.02, 'Analisando');
     const doc = await open(plain);
-    if (o.stripMeta) {
-      doc.catalog.delete(PDFName.of('Metadata'));
-      doc.catalog.delete(PDFName.of('PieceInfo'));
-    }
-    const cfg = o.level === 'high' ? { maxDim: 1400, quality: 0.5 } : o.level === 'medium' ? { maxDim: 2200, quality: 0.72 } : { maxDim: 6000, quality: 0.9 };
+    stripExtras(doc, !!o.stripMeta || o.level === 'high');
     if (o.level !== 'low' || o.grayscale) {
+      const cfg =
+        o.level === 'custom'
+          ? { dpi: o.dpi ?? 120, quality: o.quality ?? 0.6 }
+          : o.level === 'low'
+            ? { dpi: 600, quality: 0.9 }
+            : COMPRESS_LEVELS[o.level];
       await recompressImages(doc, { ...cfg, grayscale: o.grayscale }, (d, t) =>
-        p(t ? (d / t) * 0.85 : 0.5, t ? `Imagens ${d}/${t}` : undefined),
+        p(t ? 0.05 + (d / t) * 0.8 : 0.5, t ? `Imagens ${d}/${t}` : undefined),
       );
     }
     work = await save(doc);
@@ -328,8 +347,7 @@ export async function compress(
   p(0.9, 'Otimizando estrutura');
   const opt = await Q.optimize(work);
   // nunca devolve um arquivo maior que o original
-  const best = [opt, work, plain].reduce((a, b) => (b.length < a.length ? b : a));
-  return best;
+  return [opt, work, plain].reduce((a, b) => (b.length < a.length ? b : a));
 }
 
 // ---------------------------------------------------------------- imagens → PDF

@@ -67,7 +67,6 @@ export interface ToolDef {
   accent: string;
   accept: 'pdf' | 'image';
   minFiles?: number;
-  featured?: boolean;
   options: OptionDef[];
   /** 'each' processa cada arquivo separadamente; 'all' gera um resultado a partir de todos */
   mode: 'each' | 'all' | ((o: Record<string, any>) => 'each' | 'all');
@@ -75,7 +74,7 @@ export interface ToolDef {
   concurrency?: number;
   /** pode ser usado como etapa no Fluxo em lote */
   chainable?: boolean;
-  custom?: 'organize' | 'workflow';
+  custom?: 'organize' | 'workflow' | 'pages';
   actionLabel: string;
   transform?: (bytes: Uint8Array, o: Record<string, any>, ctx: RunCtx) => Promise<TransformResult>;
   each?: (item: InputItem, o: Record<string, any>, ctx: RunCtx) => Promise<{ name: string; blob: Blob; note?: string }[]>;

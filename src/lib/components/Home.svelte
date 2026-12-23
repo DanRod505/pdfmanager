@@ -38,7 +38,6 @@
         <strong>{t.title}</strong>
         <small>{t.short}</small>
       </span>
-      {#if t.featured}<span class="dot" title="Mais usada"></span>{/if}
     </a>
   {:else}
     <p class="muted empty">Nenhuma ferramenta encontrada para “{query}”.</p>
@@ -66,6 +65,5 @@
   .txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
   .txt strong { font-size: 15.5px; font-weight: 700; }
   .txt small { color: var(--muted); font-size: 13px; line-height: 1.35; }
-  .dot { position: absolute; top: 14px; right: 14px; width: 8px; height: 8px; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 4px color-mix(in srgb, var(--c) 18%, transparent); }
   .empty { grid-column: 1 / -1; text-align: center; }
 </style>

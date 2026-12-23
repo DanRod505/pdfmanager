@@ -10,6 +10,10 @@
   import Results from './Results.svelte';
   import WorkflowEditor from './WorkflowEditor.svelte';
   import Organize from './Organize.svelte';
+  import PageMarker from './PageMarker.svelte';
+  import PageSelect from './PageSelect.svelte';
+  import { SvelteSet } from 'svelte/reactivity';
+  import { onDestroy } from 'svelte';
 
   let { tool }: { tool: ToolDef } = $props();
 
@@ -19,7 +23,9 @@
   // svelte-ignore state_referenced_locally
   let opts = $state(loadOptions(tool));
   let steps = $state<WorkflowStep[]>(loadSteps());
-  let dragging = $state(0);
+  let dragging = $state(false);
+  /** páginas marcadas ("idDoArquivo:página") nas ferramentas de seleção visual */
+  const marks = new SvelteSet<string>();
   let showPw = $state(false);
 
   function loadSteps(): WorkflowStep[] {
@@ -54,26 +60,60 @@
   const reorderable = $derived(mode === 'all' && !tool.custom);
   const loading = $derived(session.items.some((i) => i.status === 'loading'));
 
-  function onDragEnter(e: DragEvent) {
-    if (!e.dataTransfer?.types.includes('Files')) return;
-    dragging++;
+  // Arrastar arquivos de fora para dentro da janela. Arrastes que começam na
+  // própria página (ex.: uma miniatura) também se anunciam como "Files" no
+  // navegador e precisam ser ignorados.
+  let internalDrag = false;
+  let hideTimer: ReturnType<typeof setTimeout> | undefined;
+  const isFileDrag = (e: DragEvent) => !internalDrag && !!e.dataTransfer?.types.includes('Files');
+
+  function endDrag() {
+    clearTimeout(hideTimer);
+    dragging = false;
+  }
+  function onDragOver(e: DragEvent) {
+    if (!isFileDrag(e)) return;
+    e.preventDefault();
+    dragging = true;
+    // "dragover" se repete enquanto o arquivo está sobre a janela; quando para
+    // (saiu, cancelou, soltou fora), o aviso some sozinho.
+    clearTimeout(hideTimer);
+    hideTimer = setTimeout(endDrag, 600);
   }
   async function onDrop(e: DragEvent) {
-    if (!e.dataTransfer?.types.includes('Files')) return;
+    const accept = isFileDrag(e);
+    endDrag();
+    if (!accept) return;
     e.preventDefault();
-    dragging = 0;
-    session.addFiles(await filesFromDrop(e.dataTransfer));
+    session.addFiles(await filesFromDrop(e.dataTransfer!));
+  }
+  onDestroy(() => clearTimeout(hideTimer));
+
+  const markedCount = $derived(session.items.reduce((n, i) => n + pagesOf(i.id, i.pages).length, 0));
+  function pagesOf(id: string, total: number | null) {
+    const out: number[] = [];
+    for (let p = 1; p <= (total ?? 0); p++) if (marks.has(`${id}:${p}`)) out.push(p);
+    return out;
   }
 
   function start() {
+    if (tool.custom === 'pages') {
+      const byItem: Record<string, string> = {};
+      for (const i of session.items) {
+        const list = pagesOf(i.id, i.pages);
+        if (list.length) byItem[i.id] = list.join(',');
+      }
+      session.process($state.snapshot(opts), undefined, byItem);
+      return;
+    }
     session.process($state.snapshot(opts), tool.custom === 'workflow' ? ($state.snapshot(steps) as WorkflowStep[]) : undefined);
   }
 </script>
 
 <svelte:window
-  ondragenter={onDragEnter}
-  ondragleave={() => (dragging = Math.max(0, dragging - 1))}
-  ondragover={(e) => e.dataTransfer?.types.includes('Files') && e.preventDefault()}
+  ondragstart={() => (internalDrag = true)}
+  ondragend={() => { internalDrag = false; endDrag(); }}
+  ondragover={onDragOver}
   ondrop={onDrop}
 />
 
@@ -120,11 +160,15 @@
             <button class="btn small" onclick={() => session.clear()} disabled={session.running}><Icon name="trash" size={16} /> Limpar</button>
           </div>
         </div>
-        <div class="list">
-          {#each session.items as item, i (item.id)}
-            <FileCard {item} {session} index={i} draggable={reorderable} />
-          {/each}
-        </div>
+        {#if tool.custom === 'pages'}
+          <PageSelect {session} {marks} mode={tool.id === 'extrair' ? 'keep' : 'remove'} />
+        {:else}
+          <div class="list">
+            {#each session.items as item, i (item.id)}
+              <FileCard {item} {session} index={i} draggable={reorderable} />
+            {/each}
+          </div>
+        {/if}
       {/if}
       {#if session.outputs.length}<Results {session} />{/if}
     </section>
@@ -133,6 +177,8 @@
       <h2>{tool.custom === 'workflow' ? 'Etapas do fluxo' : 'Opções'}</h2>
       {#if tool.custom === 'workflow'}
         <WorkflowEditor bind:steps />
+      {:else if tool.custom === 'pages'}
+        <PageMarker {session} {marks} />
       {:else if tool.options.length}
         <OptionsForm options={tool.options} bind:values={opts} />
       {:else}
@@ -165,11 +211,16 @@
         {#if session.running}
           <div class="bar"><i style="width:{Math.round(session.overall * 100)}%"></i></div>
         {/if}
-        <button class="btn primary big" onclick={start} disabled={session.running || loading || !count}>
+        <button class="btn primary big" onclick={start} disabled={session.running || loading || !count || (tool.custom === 'pages' && !markedCount)}>
           {#if session.running}
             Processando… {Math.round(session.overall * 100)}%
           {:else}
-            {tool.actionLabel} {#if count > 1 && mode === 'each'}<span class="pill">{count}</span>{/if}
+            {#if tool.custom === 'pages' && markedCount}
+              {tool.id === 'extrair' ? 'Extrair' : 'Remover'} {markedCount} página{markedCount > 1 ? 's' : ''}
+            {:else}
+              {tool.actionLabel}
+            {/if}
+            {#if tool.custom !== 'pages' && count > 1 && mode === 'each'}<span class="pill">{count}</span>{/if}
             <Icon name="back" size={18} stroke={2.4} />
           {/if}
         </button>
@@ -178,7 +229,7 @@
   </div>
 {/if}
 
-{#if dragging > 0}
+{#if dragging}
   <div class="overlay" role="presentation">
     <div class="drop raised"><Icon name="upload" size={34} /><strong>Solte para adicionar</strong></div>
   </div>
