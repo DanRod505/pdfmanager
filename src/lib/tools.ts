@@ -296,7 +296,7 @@ export const tools: ToolDef[] = [
     id: 'comprimir',
     title: 'Comprimir PDF',
     short: 'Reduz o tamanho dos arquivos',
-    description: 'Diminui o tamanho dos PDFs otimizando imagens e a estrutura interna, mantendo o texto nítido.',
+    description: 'Reduz imagens, desenhos, fontes e dados ocultos, mantendo o texto nítido. Em PDFs assinados, comprima antes de assinar: a assinatura continua visível, mas perde a validade digital.',
     category: 'otimizar',
     icon: 'compress',
     accent: '#ef4444',
@@ -311,8 +311,8 @@ export const tools: ToolDef[] = [
         options: [
           { value: 'low', label: 'Leve', hint: 'Sem perda de qualidade: só otimiza a estrutura do arquivo.' },
           { value: 'medium', label: 'Recomendada', hint: 'Imagens a 150 dpi: ótima leitura na tela e boa impressão, com grande redução.' },
-          { value: 'high', label: 'Extrema', hint: 'Imagens a 96 dpi e qualidade menor: o menor tamanho possível, ideal para enviar por e-mail.' },
-          { value: 'custom', label: 'Personalizada', hint: 'Escolha a resolução e a qualidade das imagens.' },
+          { value: 'high', label: 'Extrema', hint: 'Imagens a 96 dpi e qualidade menor: arquivos bem pequenos, ideal para enviar por e-mail ou sistemas com limite de tamanho.' },
+          { value: 'custom', label: 'Personalizada', hint: 'Escolha a resolução e a qualidade das imagens. Para um arquivo ainda menor que o Extrema, use cerca de 70 dpi.' },
         ],
       },
       { key: 'dpi', label: 'Resolução das imagens', type: 'range', default: 120, min: 50, max: 300, step: 10, unit: ' dpi', when: (o) => o.level === 'custom' },
@@ -322,9 +322,10 @@ export const tools: ToolDef[] = [
     ],
     async transform(bytes, o, ctx) {
       const before = bytes.length;
-      const out: Uint8Array = await run('compress', [bytes, o, ctx.password], ctx.progress);
+      const { bytes: out, signatures }: { bytes: Uint8Array; signatures: number } = await run('compress', [bytes, o, ctx.password], ctx.progress);
       const pct = Math.min(99, Math.round((1 - out.length / before) * 100));
-      return { bytes: out, note: pct > 0 ? `${pct}% menor` : 'Já estava otimizado' };
+      const sig = signatures ? ` · ${signatures} assinatura(s) mantida(s) só como imagem` : '';
+      return { bytes: out, note: (pct > 0 ? `${pct}% menor` : 'Já estava otimizado') + sig };
     },
   },
   {

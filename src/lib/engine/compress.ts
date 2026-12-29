@@ -6,7 +6,7 @@
 import { PDFDocument, PDFName, PDFDict, PDFArray, PDFNumber, PDFRawStream, PDFStream, PDFBool, PDFRef, PDFHexString, PDFString } from 'pdf-lib';
 import { zlibSync } from 'fflate';
 import { decodeFilters } from './filters';
-import { imageUsage } from './contentscan';
+import type { ContentInfo } from './contentscan';
 
 export interface ImageCompressOptions {
   /** resolução alvo, em pontos por polegada, no tamanho em que a imagem é exibida */
@@ -245,11 +245,11 @@ function processSMask(doc: PDFDocument, ref: unknown, tw: number, th: number): P
 
 export async function recompressImages(
   doc: PDFDocument,
+  { usage }: ContentInfo,
   o: ImageCompressOptions,
   onProgress?: (done: number, total: number) => void,
 ): Promise<{ replaced: number; saved: number }> {
   const ctx = doc.context;
-  const usage = imageUsage(doc);
   const smaskRefs = new Set<string>();
   const candidates: [PDFRef, PDFRawStream][] = [];
   for (const [ref, obj] of ctx.enumerateIndirectObjects()) {
@@ -281,8 +281,11 @@ export async function recompressImages(
       const use = usage.get(ref.toString());
       let s = 1;
       if (use && use.w > 0 && use.h > 0) {
-        const tw = (use.w / 72) * o.dpi;
-        const th = (use.h / 72) * o.dpi;
+        // carimbos, logotipos e rubricas têm letras miúdas e quase não pesam: mais resolução
+        const area = (use.w / 72) * (use.h / 72); // polegadas²
+        const dpi = o.dpi >= 200 ? o.dpi : Math.min(200, o.dpi * (area < 3 ? 2 : area < 8 ? 1.4 : 1));
+        const tw = (use.w / 72) * dpi;
+        const th = (use.h / 72) * dpi;
         s = Math.min(1, Math.max(tw / w, th / h));
       } else {
         s = Math.min(1, fallbackMax / Math.max(w, h));

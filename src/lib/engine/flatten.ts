@@ -190,6 +190,20 @@ function round(v: number) {
   return Math.round(v * 10000) / 10000;
 }
 
+/**
+ * Fixa as assinaturas na página e descarta os dados do certificado (que podem
+ * passar de alguns MB). Usado quando o arquivo vai ser regravado de qualquer
+ * forma, o que já invalida a assinatura digital.
+ */
+export function bakeSignatures(doc: PDFDocument): number {
+  const { signatures } = flattenAnnotations(doc, { scope: 'signatures', keepLinks: true });
+  // inclui campos de assinatura que não estão em nenhuma página
+  cleanupAcroForm(doc, { scope: 'signatures', keepLinks: true });
+  doc.catalog.delete(N('DSS'));
+  doc.catalog.delete(N('Perms'));
+  return signatures;
+}
+
 /** Remove do formulário os campos cujos widgets foram achatados. */
 function cleanupAcroForm(doc: PDFDocument, opts: FlattenOptions) {
   const ctx = doc.context;

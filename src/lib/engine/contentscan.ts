@@ -47,6 +47,8 @@ function streamBytes(doc: PDFDocument, s: unknown): Uint8Array | null {
 
 const WS = new Set([0, 9, 10, 12, 13, 32]);
 const DELIM = new Set([40, 41, 60, 62, 91, 93, 123, 125, 47, 37]);
+export const isSpace = (c: number) => WS.has(c);
+export const isDelimiter = (c: number) => DELIM.has(c);
 
 /** Tokenizador mínimo: só o necessário para acompanhar q/Q/cm/Do. */
 function scan(
@@ -92,14 +94,15 @@ function scan(
     let j = i;
     while (j < len && !WS.has(data[j]) && !DELIM.has(data[j])) j++;
     if (j === i) { i++; continue; }
-    const tok = String.fromCharCode(...data.subarray(i, Math.min(j, i + 32)));
-    i = j;
-    const n = +tok;
-    if (tok.length && !Number.isNaN(n) && /^[+\-.\d]/.test(tok)) {
-      nums.push(n);
+    if (c === 43 || c === 45 || c === 46 || (c >= 48 && c <= 57)) {
+      const n = parseNumber(data, i, j);
+      nums.push(Number.isNaN(n) ? 0 : n);
       if (nums.length > 16) nums.shift();
+      i = j;
       continue;
     }
+    const tok = String.fromCharCode(...data.subarray(i, Math.min(j, i + 32)));
+    i = j;
     if (tok === 'BI') {
       // imagem embutida: pula até "ID", depois os bytes binários até "EI"
       while (i < len - 1 && !(data[i] === 73 && data[i + 1] === 68 && WS.has(data[i - 1]) && (WS.has(data[i + 2]) || i + 2 >= len))) i++;
@@ -125,8 +128,35 @@ function decodeName(b: Uint8Array) {
   return s;
 }
 
-export function imageUsage(doc: PDFDocument): Usage {
+export interface ContentInfo {
+  /** tamanho máximo (em pontos) com que cada imagem aparece nas páginas */
+  usage: Usage;
+  /** maior ampliação com que cada formulário (desenho reutilizável) é exibido */
+  scales: Map<string, number>;
+}
+
+/** Lê um número decimal PDF em data[a, b); NaN se não for um número simples. */
+export function parseNumber(data: Uint8Array, a: number, b: number): number {
+  let neg = false;
+  if (data[a] === 45) { neg = true; a++; } else if (data[a] === 43) a++;
+  let v = 0, div = 0, any = false;
+  for (; a < b; a++) {
+    const c = data[a];
+    if (c >= 48 && c <= 57) {
+      any = true;
+      v = v * 10 + (c - 48);
+      if (div) div *= 10;
+    } else if (c === 46 && !div) div = 1;
+    else return NaN;
+  }
+  if (!any || v > 9e15) return NaN;
+  if (div > 1) v /= div;
+  return neg ? -v : v;
+}
+
+export function scanContent(doc: PDFDocument): ContentInfo {
   const usage: Usage = new Map();
+  const scales = new Map<string, number>();
   let budget = 4000; // limite de formulários visitados (proteção contra PDFs patológicos)
 
   const visit = (content: Uint8Array, resources: PDFDict | undefined, base: number[], depth: number) => {
@@ -153,8 +183,15 @@ export function imageUsage(doc: PDFDocument): Usage {
           const mArr = doc.context.lookup(obj.dict.get(N('Matrix')));
           const m = mArr instanceof PDFArray ? mArr.asArray().map((x) => (doc.context.lookup(x) as PDFNumber)?.asNumber?.() ?? 0) : [1, 0, 0, 1, 0, 0];
           const res = doc.context.lookup(obj.dict.get(N('Resources')));
+          const inner = mul(m, ctm);
+          if (ref instanceof PDFRef) {
+            const key = ref.toString();
+            // cota superior da ampliação: basta para escolher a precisão com folga
+            const g = Math.max(Math.hypot(inner[0], inner[1]), Math.hypot(inner[2], inner[3]));
+            scales.set(key, Math.max(g, scales.get(key) ?? 0));
+          }
           const bytes = streamBytes(doc, ref ?? obj);
-          if (bytes) visit(bytes, res instanceof PDFDict ? res : resources, mul(m, ctm), depth + 1);
+          if (bytes) visit(bytes, res instanceof PDFDict ? res : resources, inner, depth + 1);
         }
       }
     });
@@ -175,5 +212,5 @@ export function imageUsage(doc: PDFDocument): Usage {
       // página com conteúdo ilegível: as imagens dela usam o limite padrão
     }
   }
-  return usage;
+  return { usage, scales };
 }

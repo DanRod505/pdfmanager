@@ -10,8 +10,11 @@ import {
   PDFOperatorNames as Ops,
   PageSizes,
 } from 'pdf-lib';
-import { flattenAnnotations, countSignatures, type FlattenOptions } from './flatten';
+import { flattenAnnotations, bakeSignatures, countSignatures, type FlattenOptions } from './flatten';
 import { recompressImages, stripExtras } from './compress';
+import { scanContent } from './contentscan';
+import { sweep, dedupeStreams, slimFonts } from './structure';
+import { compactVectors } from './vectors';
 import * as Q from './qpdf';
 import { parseRanges, pageSelection, appendToPage, pageGeometry, hexColor, makeSanitizer } from './util';
 
@@ -20,6 +23,7 @@ export type Progress = (value: number, label?: string) => void;
 const LOAD = { updateMetadata: false, throwOnInvalidObject: false } as const;
 
 async function save(doc: PDFDocument) {
+  await sweep(doc);
   return doc.save({ useObjectStreams: true, addDefaultPage: false, updateFieldAppearances: false });
 }
 
@@ -327,9 +331,14 @@ export async function compress(
 ) {
   const plain = await decryptIfNeeded(bytes, password);
   let work = plain;
-  if (o.level !== 'low' || o.grayscale || o.stripMeta) {
+  let signatures = 0;
+  {
     p(0.02, 'Analisando');
     const doc = await open(plain);
+    if (o.level !== 'low') signatures = bakeSignatures(doc);
+    await sweep(doc);
+    dedupeStreams(doc);
+    slimFonts(doc);
     stripExtras(doc, !!o.stripMeta || o.level === 'high');
     if (o.level !== 'low' || o.grayscale) {
       const cfg =
@@ -338,16 +347,19 @@ export async function compress(
           : o.level === 'low'
             ? { dpi: 600, quality: 0.9 }
             : COMPRESS_LEVELS[o.level];
-      await recompressImages(doc, { ...cfg, grayscale: o.grayscale }, (d, t) =>
-        p(t ? 0.05 + (d / t) * 0.8 : 0.5, t ? `Imagens ${d}/${t}` : undefined),
+      const info = scanContent(doc);
+      await recompressImages(doc, info, { ...cfg, grayscale: o.grayscale }, (d, t) =>
+        p(t ? 0.05 + (d / t) * 0.6 : 0.5, t ? `Imagens ${d}/${t}` : undefined),
       );
+      if (o.level !== 'low') compactVectors(doc, info, o.level === 'high' ? 0.025 : 0.012, (d, t) => p(0.65 + (t ? d / t : 1) * 0.23, 'Desenhos'));
     }
     work = await save(doc);
   }
   p(0.9, 'Otimizando estrutura');
   const opt = await Q.optimize(work);
   // nunca devolve um arquivo maior que o original
-  return [opt, work, plain].reduce((a, b) => (b.length < a.length ? b : a));
+  const best = [opt, work, plain].reduce((a, b) => (b.length < a.length ? b : a));
+  return { bytes: best, signatures: best === plain ? 0 : signatures };
 }
 
 // ---------------------------------------------------------------- imagens → PDF
