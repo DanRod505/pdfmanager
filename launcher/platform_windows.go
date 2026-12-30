@@ -2,10 +2,13 @@ package main
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
+	"runtime"
+	"syscall"
+	"unsafe"
 
 	"github.com/go-ole/go-ole"
-	"github.com/go-ole/go-ole/oleutil"
 	"golang.org/x/sys/windows"
 )
 
@@ -16,57 +19,90 @@ func osVersion() string {
 	return fmt.Sprintf("Windows %d.%d (compilação %d)", v.MajorVersion, v.MinorVersion, v.BuildNumber)
 }
 
-// createShortcuts cria os atalhos na Área de Trabalho e no menu Iniciar.
+var (
+	clsidShellLink  = ole.NewGUID("{00021401-0000-0000-C000-000000000046}")
+	iidShellLinkW   = ole.NewGUID("{000214F9-0000-0000-C000-000000000046}")
+	iidIPersistFile = ole.NewGUID("{0000010B-0000-0000-C000-000000000046}")
+)
+
+// Posições dos métodos nas interfaces IShellLinkW e IPersistFile.
+const (
+	linkSetDescription = 7
+	linkSetWorkingDir  = 9
+	linkSetIcon        = 17
+	linkSetPath        = 20
+	fileSave           = 6
+)
+
+// createShortcuts cria os atalhos na Área de Trabalho e no menu Iniciar. Usa a
+// interface nativa: o Windows Script Host costuma ser bloqueado em empresas.
 func createShortcuts(target string) error {
-	if err := ole.CoInitialize(0); err != nil {
-		return err
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	if err := ole.CoInitializeEx(0, ole.COINIT_APARTMENTTHREADED); err != nil {
+		if oe, ok := err.(*ole.OleError); !ok || oe.Code() != 1 { // 1 = já iniciado
+			return fmt.Errorf("COM: %w", err)
+		}
 	}
 	defer ole.CoUninitialize()
-	unk, err := oleutil.CreateObject("WScript.Shell")
-	if err != nil {
-		return err
-	}
-	defer unk.Release()
-	sh, err := unk.QueryInterface(ole.IID_IDispatch)
-	if err != nil {
-		return err
-	}
-	defer sh.Release()
-	fv, err := oleutil.GetProperty(sh, "SpecialFolders")
-	if err != nil {
-		return err
-	}
-	folders := fv.ToIDispatch()
-	defer folders.Release()
 
 	var first error
-	for _, place := range []string{"Desktop", "Programs"} {
-		if err := shortcut(sh, folders, place, target); err != nil && first == nil {
+	for _, id := range []*windows.KNOWNFOLDERID{windows.FOLDERID_Desktop, windows.FOLDERID_Programs} {
+		dir, err := windows.KnownFolderPath(id, windows.KF_FLAG_CREATE)
+		if err == nil {
+			err = shortcut(filepath.Join(dir, appName+".lnk"), target)
+		}
+		if err != nil && first == nil {
 			first = err
 		}
 	}
 	return first
 }
 
-func shortcut(sh, folders *ole.IDispatch, place, target string) error {
-	dir, err := oleutil.CallMethod(folders, "Item", place)
+func shortcut(file, target string) error {
+	link, err := ole.CreateInstance(clsidShellLink, iidShellLinkW)
 	if err != nil {
-		return err
+		return fmt.Errorf("criar atalho: %w", err)
 	}
-	lv, err := oleutil.CallMethod(sh, "CreateShortcut", filepath.Join(dir.ToString(), appName+".lnk"))
-	if err != nil {
-		return err
-	}
-	lnk := lv.ToIDispatch()
-	defer lnk.Release()
-	for _, p := range [][2]string{
-		{"TargetPath", target}, {"WorkingDirectory", filepath.Dir(target)},
-		{"Description", "Abrir e atualizar os programas"}, {"IconLocation", target + ",0"},
+	defer link.Release()
+	for _, p := range []struct {
+		method int
+		text   string
+	}{
+		{linkSetPath, target}, {linkSetWorkingDir, filepath.Dir(target)},
+		{linkSetDescription, "Abrir e atualizar os programas"}, {linkSetIcon, target},
 	} {
-		if _, err := oleutil.PutProperty(lnk, p[0], p[1]); err != nil {
-			return err
+		if err := comCall(link, p.method, p.text); err != nil {
+			return fmt.Errorf("atalho, campo %d: %w", p.method, err)
 		}
 	}
-	_, err = oleutil.CallMethod(lnk, "Save")
+	pf, err := link.QueryInterface(iidIPersistFile)
+	if err != nil {
+		return fmt.Errorf("gravar atalho: %w", err)
+	}
+	defer pf.Release()
+	if err := comCall(&pf.IUnknown, fileSave, file, 1); err != nil {
+		return fmt.Errorf("gravar atalho: %w", err)
+	}
+	_, err = os.Stat(file)
 	return err
+}
+
+// comCall chama o método na posição n da interface com um texto e números.
+func comCall(obj *ole.IUnknown, n int, text string, extra ...uintptr) error {
+	s, err := windows.UTF16PtrFromString(text)
+	if err != nil {
+		return err
+	}
+	vtbl := *(**[32]uintptr)(unsafe.Pointer(obj))
+	args := append([]uintptr{uintptr(unsafe.Pointer(obj)), uintptr(unsafe.Pointer(s))}, extra...)
+	if n == linkSetIcon {
+		args = append(args, 0) // primeiro ícone do executável
+	}
+	hr, _, _ := syscall.SyscallN(vtbl[n], args...)
+	runtime.KeepAlive(s)
+	if int32(hr) < 0 {
+		return ole.NewError(hr)
+	}
+	return nil
 }

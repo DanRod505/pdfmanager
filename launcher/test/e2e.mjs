@@ -75,8 +75,11 @@ if (win) {
   ok(hasZone(first), '(o arquivo baixado tem a marca da internet)');
   ok(existsSync(installedExe) && !hasZone(installedExe), 'instalada na pasta do usuário, sem a marca que dispara o aviso');
   const lnk = (dir) => execFileSync('powershell', ['-NoProfile', '-Command',
-    `$w=New-Object -ComObject WScript.Shell; $w.CreateShortcut((Join-Path $w.SpecialFolders('${dir}') 'Central de Programas.lnk')).TargetPath`], { encoding: 'utf8' }).trim();
-  for (const d of ['Desktop', 'Programs']) ok(lnk(d).toLowerCase().endsWith('centraldeprogramas.exe'), `atalho em ${d}`);
+    `$f = Join-Path ([Environment]::GetFolderPath('${dir}')) 'Central de Programas.lnk'; if (Test-Path $f) { (New-Object -ComObject WScript.Shell).CreateShortcut($f).TargetPath } else { "não existe: $f" }`], { encoding: 'utf8' }).trim();
+  for (const d of ['Desktop', 'Programs']) {
+    const t = lnk(d);
+    ok(t.toLowerCase().endsWith('centraldeprogramas.exe'), `atalho em ${d}: ${t}`);
+  }
 }
 
 const bare = await fetch(`http://127.0.0.1:${s.port}/api/state`, { method: 'POST' });

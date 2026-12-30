@@ -82,6 +82,7 @@ jobs:
         run: node launcher/test/e2e.mjs built/CentralDeProgramas.exe built/teste/central-nova.exe built/PDFManager.exe capturas
         timeout-minutes: 5
       - name: PDF Manager
+        if: ${{ !cancelled() }}
         run: node launcher/test/pdfmanager.mjs built/PDFManager.exe capturas
         timeout-minutes: 5
       - uses: actions/upload-artifact@v4
