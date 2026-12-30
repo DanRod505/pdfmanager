@@ -11,13 +11,12 @@
       "name": "PDF Manager",
       "description": "Ferramentas de PDF em lote: corrigir assinatura, senha, comprimir, juntar, OCR e mais.",
       "icon": "icons/pdfmanager.svg",
-      "version": "1.2.1",
+      "version": "1.2.2",
       "file": "PDFManager.exe",
       "notes": [
-        "Compressão muito mais forte, também em PDFs com pouca imagem",
-        "Remover e extrair páginas vendo as miniaturas",
-        "Continua funcionando depois que o computador volta da suspensão",
-        "Botão \"Relatar problema\" com os dados técnicos prontos para enviar"
+        "Corrigido: PDFs comprimidos que mostravam \"Há um erro nesta página\" no Adobe Acrobat",
+        "Reparar PDF também conserta os arquivos que já tinham esse erro",
+        "Compressão mais forte que a da versão 1.1"
       ]
     }
   ]

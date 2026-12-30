@@ -145,13 +145,13 @@ function isGraphic(d: Uint8ClampedArray): boolean {
 
 interface Encoded { bytes: Uint8Array; w: number; h: number; filter: 'DCTDecode' | 'FlateDecode'; gray: boolean }
 
-async function encode(canvas: OffscreenCanvas, o: ImageCompressOptions, preferLossless: boolean): Promise<Encoded> {
+async function encode(canvas: OffscreenCanvas, o: ImageCompressOptions, preferLossless: boolean, keepRgb = false): Promise<Encoded> {
   const ctx = canvas.getContext('2d')!;
   const { width: w, height: h } = canvas;
   const id = ctx.getImageData(0, 0, w, h);
   const d = id.data;
-  let gray = true;
-  for (let i = 0; i < d.length; i += 4 * 7) {
+  let gray = !keepRgb;
+  for (let i = 0; gray && i < d.length; i += 4 * 7) {
     if (Math.abs(d[i] - d[i + 1]) > 6 || Math.abs(d[i + 1] - d[i + 2]) > 6) { gray = false; break; }
   }
   if (o.grayscale && !gray) {
@@ -205,28 +205,31 @@ async function decodeImage(doc: PDFDocument, obj: PDFRawStream, w: number, h: nu
   return img ? createImageBitmap(img) : null;
 }
 
-/** Reduz/recodifica a máscara de transparência; devolve null para removê-la (opaca). */
-function processSMask(doc: PDFDocument, ref: unknown, tw: number, th: number): PDFRawStream | null | 'keep' {
+interface Mask { dict: PDFDict; data: Uint8Array | null; w: number; h: number; matte: number[] | null }
+
+/** Lê a máscara de transparência; `data` é null quando o formato não permite alterá-la. */
+function readMask(doc: PDFDocument, ref: unknown): Mask | null {
   const sm = doc.context.lookup(ref as any);
-  if (!(sm instanceof PDFRawStream)) return 'keep';
-  const w = (doc.context.lookup(sm.dict.get(N('Width'))) as PDFNumber)?.asNumber();
-  const h = (doc.context.lookup(sm.dict.get(N('Height'))) as PDFNumber)?.asNumber();
-  const bpc = (doc.context.lookup(sm.dict.get(N('BitsPerComponent'))) as PDFNumber | undefined)?.asNumber() ?? 8;
-  if (!w || !h || bpc !== 8 || sm.dict.get(N('Matte'))) return 'keep';
-  let data: Uint8Array;
-  try {
-    const r = decodeFilters(doc, sm.dict, sm.contents);
-    if (r.rest.length) return 'keep';
-    data = r.data;
-  } catch {
-    return 'keep';
+  if (!(sm instanceof PDFRawStream)) return null;
+  const num = (k: string) => (doc.context.lookup(sm.dict.get(N(k))) as PDFNumber | undefined)?.asNumber?.();
+  const w = num('Width') ?? 0;
+  const h = num('Height') ?? 0;
+  const mt = doc.context.lookup(sm.dict.get(N('Matte')));
+  const matte = mt instanceof PDFArray ? mt.asArray().map((x) => (doc.context.lookup(x) as PDFNumber)?.asNumber?.() ?? 0) : null;
+  let data: Uint8Array | null = null;
+  if (w && h && (num('BitsPerComponent') ?? 8) === 8) {
+    try {
+      const r = decodeFilters(doc, sm.dict, sm.contents);
+      if (!r.rest.length && r.data.length >= w * h) data = r.data;
+    } catch {}
   }
-  if (data.length < w * h) return 'keep';
-  let opaque = true;
-  for (let i = 0; i < w * h; i++) if (data[i] !== 255) { opaque = false; break; }
-  if (opaque) return null;
-  if (tw >= w && th >= h) return 'keep';
-  // redução por média de área (máscara em tons de cinza)
+  return { dict: sm.dict, data, w, h, matte };
+}
+
+/** Redimensiona a máscara por média de área. */
+function resizeMask(doc: PDFDocument, m: Mask, tw: number, th: number, matte = m.matte): PDFRawStream {
+  const { w, h } = m;
+  const data = m.data!;
   const out = new Uint8Array(tw * th);
   for (let y = 0; y < th; y++) {
     const y0 = Math.floor((y * h) / th), y1 = Math.max(y0 + 1, Math.floor(((y + 1) * h) / th));
@@ -240,7 +243,39 @@ function processSMask(doc: PDFDocument, ref: unknown, tw: number, th: number): P
   const dict = doc.context.obj({
     Type: 'XObject', Subtype: 'Image', Width: tw, Height: th, ColorSpace: 'DeviceGray', BitsPerComponent: 8, Filter: 'FlateDecode',
   }) as PDFDict;
+  if (matte) dict.set(N('Matte'), doc.context.obj(matte));
+  const dec = m.dict.get(N('Decode'));
+  if (dec) dict.set(N('Decode'), dec);
   return PDFRawStream.of(dict, zlibSync(out, { level: 6 }));
+}
+
+const isOpaque = (m: Mask) => {
+  if (!m.data || m.dict.get(N('Decode'))) return false;
+  for (let i = 0; i < m.w * m.h; i++) if (m.data[i] !== 255) return false;
+  return true;
+};
+
+/**
+ * Máscaras com /Matte (comuns em imagens transparentes do Word) precisam ter
+ * exatamente o tamanho da imagem; senão o Acrobat acusa "Há um erro nesta
+ * página". Iguala as que vieram diferentes, como nos arquivos gerados pelas
+ * versões até a 1.2.1.
+ */
+export function fixMattes(doc: PDFDocument): number {
+  const ctx = doc.context;
+  let fixed = 0;
+  for (const [, obj] of ctx.enumerateIndirectObjects()) {
+    if (!(obj instanceof PDFRawStream)) continue;
+    const ref = obj.dict.get(N('SMask'));
+    if (!ref || String(ctx.lookup(obj.dict.get(N('Subtype')))) !== '/Image') continue;
+    const m = readMask(doc, ref);
+    const w = (ctx.lookup(obj.dict.get(N('Width'))) as PDFNumber)?.asNumber?.();
+    const h = (ctx.lookup(obj.dict.get(N('Height'))) as PDFNumber)?.asNumber?.();
+    if (!m?.matte || !m.data || !w || !h || (m.w === w && m.h === h)) continue;
+    obj.dict.set(N('SMask'), ctx.register(resizeMask(doc, m, w, h)));
+    fixed++;
+  }
+  return fixed;
 }
 
 export async function recompressImages(
@@ -262,6 +297,8 @@ export async function recompressImages(
   }
   // A4 inteira no DPI alvo: limite para imagens cujo uso não foi identificado
   const fallbackMax = Math.round(o.dpi * 11.7);
+
+  const resized = new Map<string, PDFRef>(); // máscaras já refeitas, por original e tamanho
 
   let replaced = 0;
   let saved = 0;
@@ -291,20 +328,39 @@ export async function recompressImages(
         s = Math.min(1, fallbackMax / Math.max(w, h));
       }
       if (s > 0.92) s = 1; // ganho irrelevante: só recodifica
-      const tw = Math.max(1, Math.round(w * s));
-      const th = Math.max(1, Math.round(h * s));
+      let tw = Math.max(1, Math.round(w * s));
+      let th = Math.max(1, Math.round(h * s));
+
+      const smRef = d.get(N('SMask'));
+      const mask = smRef ? readMask(doc, smRef) : null;
+      const opaque = !!mask && isOpaque(mask);
+      let matte: number[] | null = null;
+      let rematte = false;
+      if (mask?.matte && !opaque) {
+        // a cor de /Matte fica no espaço de cor da imagem, que passa a ser RGB
+        const m = mask.matte;
+        if ((m.length !== 1 && m.length !== 3) || mask.w !== w || mask.h !== h) continue;
+        matte = m.length === 1 ? [m[0], m[0], m[0]] : m;
+        if (o.grayscale) matte = Array(3).fill(+(matte[0] * 0.299 + matte[1] * 0.587 + matte[2] * 0.114).toFixed(4));
+        rematte = matte.some((x, k) => x !== m[k]);
+        if (!mask.data) {
+          if (rematte) continue;
+          tw = w; // imagem e máscara só mudam de tamanho juntas
+          th = h;
+        }
+      }
 
       const bmp = await decodeImage(doc, obj, w, h);
       if (!bmp) continue;
       const canvas = resample(bmp, tw, th);
       bmp.close();
       const wasLossless = !/DCT/.test(String(d.get(N('Filter'))));
-      const enc = await encode(canvas, o, wasLossless);
+      const enc = await encode(canvas, o, wasLossless, !!matte);
 
-      const smRef = d.get(N('SMask'));
-      const sm = smRef ? processSMask(doc, smRef, tw, th) : 'keep';
-      const oldSize = obj.contents.length + (smRef && sm !== 'keep' ? ((ctx.lookup(smRef) as PDFRawStream)?.contents?.length ?? 0) : 0);
-      const newSize = enc.bytes.length + (sm && sm !== 'keep' ? sm.contents.length : 0);
+      const shrink = !!mask?.data && !opaque && (matte ? rematte || tw !== w || th !== h : tw < mask.w || th < mask.h);
+      const newMask = shrink ? resizeMask(doc, mask!, tw, th, matte) : null;
+      const oldSize = obj.contents.length + (opaque || newMask ? ((ctx.lookup(smRef) as PDFRawStream)?.contents?.length ?? 0) : 0);
+      const newSize = enc.bytes.length + (newMask?.contents.length ?? 0);
       if (newSize >= oldSize * 0.95) continue;
 
       const nd = ctx.obj({
@@ -315,11 +371,14 @@ export async function recompressImages(
         const v = d.get(N(k));
         if (v) nd.set(N(k), v);
       }
-      if (smRef && sm === 'keep') nd.set(N('SMask'), smRef);
-      else if (smRef && sm instanceof PDFRawStream) {
-        ctx.assign(smRef as PDFRef, sm);
-        nd.set(N('SMask'), smRef);
+      // máscara nova em objeto próprio: a original pode ser usada por outra imagem
+      if (newMask) {
+        const key = `${smRef} ${tw}x${th} ${matte}`;
+        const nr = resized.get(key) ?? ctx.register(newMask);
+        resized.set(key, nr);
+        nd.set(N('SMask'), nr);
       }
+      else if (smRef && !opaque) nd.set(N('SMask'), smRef);
       ctx.assign(ref, PDFRawStream.of(nd, enc.bytes));
       saved += oldSize - newSize;
       replaced++;

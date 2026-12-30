@@ -125,6 +125,28 @@ function equal(a: Uint8Array, b: Uint8Array) {
   return true;
 }
 
+/**
+ * Desenhos vazios: ao recompactar, o qpdf os grava com zero byte e ainda
+ * marcados como Flate, o que é inválido. Uma quebra de linha não desenha nada.
+ */
+export function fillEmptyStreams(doc: PDFDocument) {
+  const ctx = doc.context;
+  const contents = new Set<string>();
+  for (const pg of doc.getPages()) eachRef(pg.node.get(N('Contents')), (r) => contents.add(r.toString()));
+  for (const [ref, obj] of ctx.enumerateIndirectObjects()) {
+    if (!(obj instanceof PDFRawStream) || obj.contents.length > 32) continue;
+    if (!contents.has(ref.toString()) && String(ctx.lookup(obj.dict.get(N('Subtype')))) !== '/Form') continue;
+    try {
+      const { data, rest } = decodeFilters(doc, obj.dict, obj.contents);
+      if (data.length || rest.length) continue;
+    } catch {
+      if (obj.contents.length) continue;
+    }
+    for (const k of ['Filter', 'DecodeParms']) obj.dict.delete(N(k));
+    ctx.assign(ref, PDFRawStream.of(obj.dict, Uint8Array.of(10)));
+  }
+}
+
 // Tabelas TrueType usadas para desenhar o texto. As demais (kerning, substituições,
 // assinatura da fonte, bitmaps…) servem a editores e são ignoradas dentro de um PDF.
 const FONT_TABLES = new Set(['cmap', 'cvt ', 'fpgm', 'glyf', 'head', 'hhea', 'hmtx', 'loca', 'maxp', 'prep', 'OS/2', 'post']);

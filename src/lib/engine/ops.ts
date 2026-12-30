@@ -11,9 +11,9 @@ import {
   PageSizes,
 } from 'pdf-lib';
 import { flattenAnnotations, bakeSignatures, countSignatures, type FlattenOptions } from './flatten';
-import { recompressImages, stripExtras } from './compress';
+import { recompressImages, stripExtras, fixMattes } from './compress';
 import { scanContent } from './contentscan';
-import { sweep, dedupeStreams, slimFonts } from './structure';
+import { sweep, dedupeStreams, slimFonts, fillEmptyStreams } from './structure';
 import { compactVectors } from './vectors';
 import * as Q from './qpdf';
 import { parseRanges, pageSelection, appendToPage, pageGeometry, hexColor, makeSanitizer } from './util';
@@ -314,7 +314,13 @@ export async function unlock(bytes: Uint8Array, password?: string) {
 }
 
 export async function repair(bytes: Uint8Array) {
-  return Q.repair(bytes);
+  const fixed = await Q.repair(bytes);
+  // imagens transparentes que o Acrobat recusa ("Há um erro nesta página")
+  try {
+    const doc = await PDFDocument.load(fixed, { ...LOAD, ignoreEncryption: true });
+    if (!doc.isEncrypted && fixMattes(doc)) return await save(doc);
+  } catch {}
+  return fixed;
 }
 
 // ---------------------------------------------------------------- compressão
@@ -338,6 +344,7 @@ export async function compress(
     if (o.level !== 'low') signatures = bakeSignatures(doc);
     await sweep(doc);
     dedupeStreams(doc);
+    fixMattes(doc);
     slimFonts(doc);
     stripExtras(doc, !!o.stripMeta || o.level === 'high');
     if (o.level !== 'low' || o.grayscale) {
@@ -353,6 +360,7 @@ export async function compress(
       );
       if (o.level !== 'low') compactVectors(doc, info, o.level === 'high' ? 0.025 : 0.012, (d, t) => p(0.65 + (t ? d / t : 1) * 0.23, 'Desenhos'));
     }
+    fillEmptyStreams(doc);
     work = await save(doc);
   }
   p(0.9, 'Otimizando estrutura');
