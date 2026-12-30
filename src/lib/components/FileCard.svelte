@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { reportUi } from '../report.svelte';
   import type { InputItem } from '../types';
   import type { Session } from '../state.svelte';
   import { formatBytes } from '../state.svelte';
@@ -74,7 +75,7 @@
       <div class="bar"><i style="width:{Math.round(item.progress * 100)}%"></i></div>
       <span class="msg">{item.message}</span>
     {:else if item.status === 'error'}
-      <span class="msg err">{item.error}</span>
+      <span class="msg err">{item.error}{#if !/senha/i.test(item.error)} <button class="report" onclick={() => (reportUi.open = true)}>Relatar problema</button>{/if}</span>
     {:else if item.status === 'done' && item.message}
       <span class="msg ok">{item.message}</span>
     {:else if item.status === 'loading'}
@@ -92,6 +93,7 @@
 </article>
 
 <style>
+  .report { border: 0; background: none; padding: 0; cursor: pointer; text-decoration: underline; font: inherit; color: var(--muted); }
   .card { display: flex; gap: 14px; align-items: center; padding: 12px; transition: box-shadow 0.2s; }
   .thumb { position: relative; width: 52px; height: 66px; flex: none; display: grid; place-items: center; overflow: hidden; border-radius: 10px; color: var(--muted); }
   .thumb img { width: 100%; height: 100%; object-fit: cover; object-position: top; }

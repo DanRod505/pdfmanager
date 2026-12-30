@@ -2,6 +2,10 @@ import './app.css';
 import { mount } from 'svelte';
 import App from './App.svelte';
 import { initPwa } from './lib/pwa.svelte';
+import { logError } from './lib/report.svelte';
+
+addEventListener('error', (e) => logError('janela', e.error ?? e.message));
+addEventListener('unhandledrejection', (e) => logError('janela', e.reason));
 
 const app = mount(App, { target: document.getElementById('app')! });
 

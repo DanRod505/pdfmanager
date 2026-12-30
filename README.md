@@ -31,13 +31,17 @@ PDFs com restrições do proprietário, comuns em documentos assinados, também 
 
 ## Como usar
 
-### Opção 1: instalar como aplicativo (sem aviso do Windows)
+### Opção 1: Central de Programas (recomendado no Windows)
+
+Baixe [`CentralDeProgramas.exe`](https://github.com/DanRod505/pdfmanager/releases/latest/download/CentralDeProgramas.exe) e abra uma vez. Ela se instala na pasta do usuário (sem administrador), cria atalhos e, a partir daí, instala, abre e **atualiza** o PDF Manager e os próximos programas.
+
+### Opção 2: instalar como aplicativo (sem aviso do Windows)
 
 Abra o endereço da aplicação no Edge ou no Chrome e clique em **Instalar app** (botão no topo da página, ou no ícone de instalação da barra de endereços). Ela aparece no menu Iniciar com ícone próprio, abre em janela própria e funciona **sem internet** depois da primeira abertura. Não há `.exe`, então o Windows não mostra aviso.
 
 O endereço pode ser o GitHub Pages (workflow "Publicar no GitHub Pages") ou um servidor da intranet com HTTPS. Os arquivos continuam sendo processados só no computador de quem usa.
 
-### Opção 2: executável
+### Opção 3: executável
 
 Baixe o executável na aba **Actions** (artefatos do último build) ou em **Releases** e dê dois cliques:
 
@@ -51,9 +55,20 @@ Parâmetros opcionais: `--port 47321`, `--no-browser`, `--keep`.
 
 > No Windows, por ser um executável sem assinatura de código, o SmartScreen pode pedir confirmação ("Mais informações → Executar assim mesmo").
 
-### Opção 3: navegador (qualquer servidor estático)
+### Opção 4: navegador (qualquer servidor estático)
 
 O conteúdo de `dist/` (ou `pdfmanager-web.zip`) pode ser publicado em qualquer servidor estático da intranet, no GitHub Pages ou no IIS. Todo o processamento continua acontecendo no navegador de quem acessa.
+
+## Central de Programas: publicar versões e programas
+
+Tudo o que a Central mostra sai de [`catalog/apps.json`](catalog/apps.json).
+
+- **Versão nova do PDF Manager:** aumente a versão em `package.json` e em `catalog/apps.json`, escreva as novidades em `notes` e envie para o branch principal. O GitHub compila, testa no Windows e publica. Quem usa a Central vê o botão **Atualizar**.
+- **Versão nova da Central:** aumente `launcher.version`. Ela se atualiza sozinha.
+- **Outro programa:** acrescente um item em `apps` com `id`, `name`, `description`, `icon` (em `catalog/icons/`), `version`, `notes` e mais `url` (HTTPS), `sha256` e `size` do arquivo. Para programas com vários arquivos, use `"kind": "zip"` e `"exe": "pasta/programa.exe"`.
+- **Relatos de problemas:** `support` define o destino. `type` pode ser `whatsapp`, `email` ou `link`, com o endereço em `value`. Vazio, o relato é copiado ou salvo em arquivo. **O valor fica público.**
+
+Uma versão publicada nunca é trocada: para corrigir, publique outra com número maior. A Central só instala arquivos cujo SHA-256 confere com o do catálogo.
 
 ## Desenvolvimento
 
@@ -82,6 +97,8 @@ src/
   lib/tools.ts  definição de todas as ferramentas e suas opções
   lib/components/  interface
 desktop/        executável local (Go)
+launcher/       Central de Programas (Go) e testes de ponta a ponta
+catalog/        lista de programas que a Central lê
 scripts/        cópia dos arquivos offline e build dos executáveis
 ```
 

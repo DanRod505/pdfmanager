@@ -1,6 +1,7 @@
 // Gera os executáveis locais (Windows, Linux e macOS) com a aplicação embutida.
 // Requer Go 1.22+. Uso: npm run build:desktop
-import { cpSync, rmSync, mkdirSync, existsSync } from 'node:fs';
+import { cpSync, rmSync, mkdirSync, existsSync, readFileSync } from 'node:fs';
+import { winres } from './winres.mjs';
 import { execFileSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -23,6 +24,10 @@ const targets = [
   ['darwin', 'amd64', 'pdfmanager-mac-intel', []],
 ].filter(([os]) => !only || os === only);
 
+if (targets.some(([os]) => os === 'windows')) {
+  const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+  winres(desk, { icon: join(root, 'public/icons/icon-192.png'), name: 'PDF Manager', description: 'PDF Manager', version, file: 'PDFManager.exe' });
+}
 for (const [goos, goarch, name, ldx] of targets) {
   console.log(`→ ${goos}/${goarch}`);
   execFileSync('go', ['build', '-trimpath', `-ldflags=-s -w ${ldx.join(' ')}`, '-o', join('bin', name), '.'], {

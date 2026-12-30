@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Session } from '../state.svelte';
   import { toast, friendlyError } from '../state.svelte';
+  import { logError } from '../report.svelte';
   import { releaseDoc } from '../engine/render';
   import { run } from '../engine/pool';
   import { readBytes, baseName } from '../tools';
@@ -177,6 +178,7 @@
       session.pushOutput(`${baseName(used[0].name)}_organizado.pdf`, new Blob([out as BlobPart], { type: 'application/pdf' }), `${pages.length} páginas`);
       toast('PDF pronto!', 'success');
     } catch (e) {
+      logError('organizar', e, session.items.map((i) => i.name));
       toast(friendlyError(e), 'error');
     } finally {
       busy = false;

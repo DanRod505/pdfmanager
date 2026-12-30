@@ -35,6 +35,10 @@ function serviceWorker(): Plugin {
 }
 
 export default defineConfig({
+  define: {
+    __APP_VERSION__: JSON.stringify(JSON.parse(readFileSync('package.json', 'utf8')).version),
+    __SUPPORT__: JSON.stringify(JSON.parse(readFileSync('catalog/apps.json', 'utf8')).support),
+  },
   base: './',
   plugins: [svelte(), serviceWorker()],
   worker: { format: 'es' },

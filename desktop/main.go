@@ -147,7 +147,13 @@ func listen(port int, build string) (net.Listener, string, bool) {
 // sinais, só que com menos frequência — por isso a tolerância é generosa.
 func watchdog() {
 	start := time.Now()
+	prev := start.Round(0) // relógio de parede: também conta o tempo suspenso
 	for range time.Tick(15 * time.Second) {
+		now := time.Now().Round(0)
+		if now.Sub(prev) > time.Minute && lastPing.Load() > 0 {
+			lastPing.Store(now.Unix()) // o computador voltou da suspensão: a janela ainda vai avisar
+		}
+		prev = now
 		last := lastPing.Load()
 		if last == 0 {
 			if time.Since(start) > 10*time.Minute {

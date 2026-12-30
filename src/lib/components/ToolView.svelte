@@ -14,6 +14,7 @@
   import PageSelect from './PageSelect.svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import { onDestroy } from 'svelte';
+  import { setReportContext } from '../report.svelte';
 
   let { tool }: { tool: ToolDef } = $props();
 
@@ -88,6 +89,11 @@
     session.addFiles(await filesFromDrop(e.dataTransfer!));
   }
   onDestroy(() => clearTimeout(hideTimer));
+
+  $effect(() => {
+    setReportContext(() => ({ tool, items: session.items, opts, steps }));
+    return () => setReportContext(null);
+  });
 
   const markedCount = $derived(session.items.reduce((n, i) => n + pagesOf(i.id, i.pages).length, 0));
   function pagesOf(id: string, total: number | null) {

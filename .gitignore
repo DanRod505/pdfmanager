@@ -3,5 +3,7 @@ dist
 public/vendor
 desktop/web
 desktop/bin
+launcher/bin
+*.syso
 *.log
 .DS_Store

@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Central de Programas</title>
+    <link rel="icon" href="/favicon.svg" />
+    <link rel="stylesheet" href="/style.css" />
+    <script src="/app.js" defer></script>
+  </head>
+  <body>
+    <header>
+      <span class="logo raised-sm"><img src="/favicon.svg" alt="" width="30" height="30" /></span>
+      <h1>Central de <b>Programas</b></h1>
+      <button id="theme" class="icon-btn" title="Alternar tema" aria-label="Alternar tema claro/escuro"></button>
+    </header>
+    <div class="status inset-sm">
+      <span id="dot"></span>
+      <span id="status" role="status">Procurando atualizações…</span>
+      <button id="refresh" class="btn small">Verificar agora</button>
+    </div>
+    <div id="self" class="self raised-sm" hidden>
+      <span></span><button class="btn small primary">Reabrir agora</button>
+    </div>
+    <main id="apps"></main>
+    <footer><span id="ver"></span> · os seus arquivos não passam pela internet · <button id="report-open" class="link">Relatar problema</button></footer>
+    <dialog id="report" class="raised">
+      <h2>Relatar problema</h2>
+      <p>Conte o que aconteceu. O relato leva só os dados técnicos abaixo, nunca os seus documentos.</p>
+      <label for="report-text">O que você estava fazendo e o que deu errado?</label>
+      <textarea id="report-text" rows="4" placeholder="Ex.: cliquei em Atualizar e apareceu uma mensagem vermelha."></textarea>
+      <details><summary>Ver o que será enviado</summary><pre id="report-data"></pre></details>
+      <p id="report-msg" role="status"></p>
+      <div class="row">
+        <button id="report-close" class="btn">Fechar</button>
+        <button id="report-save" class="btn">Salvar em arquivo</button>
+        <button id="report-send" class="btn primary">Copiar relato</button>
+      </div>
+    </dialog>
+    <dialog id="confirm" class="raised">
+      <h2></h2>
+      <p>Seus documentos não são afetados. Você pode instalar de novo quando quiser.</p>
+      <form method="dialog"><button class="btn" value="no">Cancelar</button><button class="btn danger" value="yes">Remover</button></form>
+    </dialog>
+  </body>
+</html>

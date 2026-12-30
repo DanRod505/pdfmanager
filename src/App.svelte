@@ -3,6 +3,8 @@
   import ToolView from './lib/components/ToolView.svelte';
   import Toasts from './lib/components/Toasts.svelte';
   import Icon from './lib/components/Icon.svelte';
+  import ReportDialog from './lib/components/ReportDialog.svelte';
+  import { reportUi } from './lib/report.svelte';
   import { toolById } from './lib/tools';
   import { pwa, install } from './lib/pwa.svelte';
 
@@ -67,9 +69,11 @@
 
 <footer class="foot">
   Seus arquivos nunca saem deste computador · processamento no navegador com WebAssembly
+  <br />Versão {__APP_VERSION__} · <button class="report" onclick={() => (reportUi.open = true)}>Relatar problema</button>
 </footer>
 
 <Toasts />
+<ReportDialog />
 
 <style>
   .top {
@@ -83,7 +87,9 @@
   .badges { display: flex; align-items: center; gap: 12px; }
   .badge { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; color: var(--muted); padding: 7px 12px; border-radius: 99px; box-shadow: var(--inset-sm); }
   main { max-width: 1240px; margin: 0 auto; padding: 8px 28px 40px; }
-  .foot { text-align: center; color: var(--faint); font-size: 12.5px; padding: 10px 20px 28px; }
+  .foot { text-align: center; color: var(--muted); font-size: 12.5px; line-height: 1.9; padding: 10px 20px 28px; }
+  .report { border: 0; background: none; padding: 0; cursor: pointer; text-decoration: underline; font-size: inherit; color: inherit; }
+  .report:hover { color: var(--accent); }
   @media (max-width: 640px) {
     .hide-sm { display: none; }
     .top, main { padding-left: 16px; padding-right: 16px; }

@@ -1,4 +1,5 @@
 import type { InputItem, Output, ToolDef, RunCtx, TransformResult } from './types';
+import { logError } from './report.svelte';
 import { run, poolSize } from './engine/pool';
 import { baseName, defaultOptions, readBytes, toolById } from './tools';
 
@@ -94,6 +95,7 @@ export class Session {
           Object.assign(item, info, { status: 'ready' });
           if (info.needsPassword && this.globalPassword) await this.tryPassword(item, this.globalPassword, true);
         } catch (e: any) {
+          logError('ler arquivo', e, [item.name]);
           item.status = 'error';
           item.error = e?.message || 'Não foi possível ler o arquivo.';
         }
@@ -254,6 +256,7 @@ export class Session {
               item.progress = 1;
               item.message = results[0]?.note || 'Concluído';
             } catch (e: any) {
+              logError(tool.id, e, [item.name, baseName(item.name)]);
               item.status = 'error';
               item.error = friendlyError(e);
               item.message = '';
@@ -265,6 +268,7 @@ export class Session {
         await Promise.all(Array.from({ length: concurrency }, worker));
       }
     } catch (e: any) {
+      logError(tool.id, e, ready.map((i) => i.name));
       for (const it of ready) if (it.status === 'processing') {
         it.status = 'error';
         it.error = friendlyError(e);
